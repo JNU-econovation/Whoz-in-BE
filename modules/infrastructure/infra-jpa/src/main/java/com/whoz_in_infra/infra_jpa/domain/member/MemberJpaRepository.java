@@ -3,6 +3,8 @@ package com.whoz_in_infra.infra_jpa.domain.member;
 import com.whoz_in.domain.member.MemberRepository;
 import com.whoz_in.domain.member.model.Member;
 import com.whoz_in.domain.member.model.MemberId;
+import com.whoz_in.domain.member.model.Position;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -19,6 +21,11 @@ public class MemberJpaRepository implements MemberRepository {
   public void save(Member member) {
     MemberEntity memberEntity = memberConverter.from(member);
     memberRepo.save(memberEntity);
+  }
+
+  @Override
+  public boolean updatePosition(MemberId memberId, Position position) {
+    return memberRepo.updatePosition(memberId.id(), position, LocalDateTime.now()) == 1;
   }
 
   @Override
