@@ -95,7 +95,9 @@ public final class NetworkInterfaceManager {
     public synchronized void reportDisconnectedOnStartup() {
         for (String name : managedProfiles) {
             NetworkInterface ni = nowInterfaces.get(name);
-            if (ni != null && !ni.isConnected()) {
+            if (ni == null) {
+                eventPublisher.publishEvent(new NetworkInterfaceStatusEvent(name, null, null, REMOVED));
+            } else if (!ni.isConnected()) {
                 eventPublisher.publishEvent(new NetworkInterfaceStatusEvent(name, null, ni, DISCONNECTED));
             }
         }

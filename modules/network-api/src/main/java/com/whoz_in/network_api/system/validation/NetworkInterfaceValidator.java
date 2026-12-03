@@ -12,8 +12,6 @@ import org.springframework.stereotype.Component;
 import org.springframework.validation.Errors;
 
 import java.util.Map;
-import java.util.Objects;
-import java.util.Set;
 
 @Component
 @Slf4j
@@ -26,24 +24,16 @@ public class NetworkInterfaceValidator extends CustomValidator<NetworkInterfaceV
     @Override
     public void validate(NetworkInterfaceValidation target, Errors errors) {
         Map<String, NetworkInterface> systemNiMap = manager.get();
-        Set<String> systemNiNames = systemNiMap.keySet();
-
-        //존재 확인
-        config.getAllProfiles().forEach(profile -> {
-            if (!systemNiNames.contains(profile.interfaceName()))
-                errors.reject(
-                        "networkInterface.notExists",
-                        new Object[]{profile.interfaceName()},
-                        "%s 네트워크 인터페이스가 존재하지 않습니다.".formatted(profile.interfaceName())
-                );
-        });
-        //연결 확인
-        config.getManagedProfiles().stream()
-                .map(profile -> systemNiMap.get(profile.interfaceName()))
-                .filter(Objects::nonNull)
-                .forEach(ni -> {
-                    if (ni.isConnected()) return;
-                    log.warn("{}가 연결되지 않았습니다. 재실 수집을 계속합니다.", ni.getName());
+        String monitorName = config.getMonitorProfile().interfaceName();
+        if (!systemNiMap.containsKey(monitorName)) {
+            errors.reject("networkInterface.notExists", new Object[]{monitorName},
+                    "%s 네트워크 인터페이스가 존재하지 않습니다.".formatted(monitorName));
+        }
+        config.getManagedProfiles().forEach(profile -> {
+            NetworkInterface ni = systemNiMap.get(profile.interfaceName());
+            if (ni == null || !ni.isConnected()) {
+                log.warn("기기 등록용 인터페이스 {}를 사용할 수 없습니다. 재실 수집을 계속합니다.", profile.interfaceName());
+            }
         });
     }
 }

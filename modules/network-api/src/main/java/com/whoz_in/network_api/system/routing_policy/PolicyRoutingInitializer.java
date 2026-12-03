@@ -11,6 +11,7 @@ import org.springframework.stereotype.Component;
 
 import java.util.Map;
 
+import static com.whoz_in.network_api.common.network_interface.NetworkInterfaceStatus.ADDED;
 import static com.whoz_in.network_api.common.network_interface.NetworkInterfaceStatus.ADDED_AND_RECONNECTED;
 import static com.whoz_in.network_api.common.network_interface.NetworkInterfaceStatus.ADDRESS_CHANGED;
 import static com.whoz_in.network_api.common.network_interface.NetworkInterfaceStatus.RECONNECTED;
@@ -27,15 +28,25 @@ public class PolicyRoutingInitializer {
 
     @EventListener
     private void handle(NetworkInterfaceStatusEvent event) {
+        if (event.status() == ADDED || event.status() == ADDED_AND_RECONNECTED) {
+            if (mappedRtTables.bindIfReady(networkInterfaceManager.get())) {
+                configureAllRoutes(networkInterfaceManager.get());
+                return;
+            }
+        }
         if (event.status() == RECONNECTED || event.status() == ADDED_AND_RECONNECTED || event.status() == ADDRESS_CHANGED) {
             configureRoute(event.interfaceName(), event.now());
         }
     }
 
+    public void initialize() {
+        Map<String, NetworkInterface> interfaces = networkInterfaceManager.get();
+        mappedRtTables.bindIfReady(interfaces);
+        configureAllRoutes(interfaces);
+    }
 
-    public void initialize(){
-        Map<String, NetworkInterface> niMap = networkInterfaceManager.get();
-        mappedRtTables.get().keySet().forEach(name -> configureRoute(name, niMap.get(name)));
+    private void configureAllRoutes(Map<String, NetworkInterface> interfaces) {
+        mappedRtTables.get().keySet().forEach(name -> configureRoute(name, interfaces.get(name)));
     }
 
     private void configureRoute(String name, NetworkInterface networkInterface) {
