@@ -3,6 +3,7 @@ package com.whoz_in.main_api.command.api.member.presentation;
 import static com.whoz_in.main_api.shared.jwt.JwtConst.ACCESS_TOKEN;
 import static com.whoz_in.main_api.shared.jwt.JwtConst.REFRESH_TOKEN;
 
+import com.whoz_in.main_api.command.api.member.application.ChangeMyPosition;
 import com.whoz_in.main_api.command.api.member.application.LogOut;
 import com.whoz_in.main_api.command.api.member.application.LoginSuccessTokens;
 import com.whoz_in.main_api.command.api.member.application.MemberOAuth2Login;
@@ -22,6 +23,7 @@ import com.whoz_in.main_api.shared.jwt.tokens.RefreshToken;
 import com.whoz_in.main_api.shared.jwt.tokens.TokenType;
 import com.whoz_in.main_api.shared.presentation.cookie.CookieFactory;
 import com.whoz_in.main_api.shared.presentation.response.ResponseEntityGenerator;
+import com.whoz_in.main_api.shared.presentation.response.CrudResponseCode;
 import com.whoz_in.main_api.shared.presentation.response.SuccessBody;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletResponse;
@@ -29,6 +31,7 @@ import java.io.IOException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -48,6 +51,12 @@ public class MemberController extends CommandController implements MemberCommand
     this.cookieFactory = cookieFactory;
     this.jwtProperties = jwtProperties;
     this.oAuth2UserInfoStore = oAuth2UserInfoStore;
+  }
+
+  @PatchMapping("/api/v1/members/me/position")
+  public ResponseEntity<SuccessBody<Void>> changeMyPosition(@RequestBody ChangeMyPosition command) {
+    dispatch(command);
+    return ResponseEntityGenerator.success(CrudResponseCode.UPDATE);
   }
 
   @Override

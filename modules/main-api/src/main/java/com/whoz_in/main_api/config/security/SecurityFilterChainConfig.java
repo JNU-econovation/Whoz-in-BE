@@ -193,6 +193,7 @@ public class SecurityFilterChainConfig {
                         "/api/v1/badges/members",
                         "/api/v1/members/image"
                 ).requestMatchers(HttpMethod.PATCH,
+                        "/api/v1/members/me/position",
                         "/api/v1/device/info",
                         "/api/v1/badges/members",
                         "/api/v1/badges/main"
