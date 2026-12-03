@@ -6,6 +6,7 @@ import com.whoz_in.network_api.common.network_interface.NetworkInterfaceManager;
 import com.whoz_in.network_api.common.validation.CustomValidator;
 import com.whoz_in.network_api.config.NetworkInterfaceProfileConfig;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.annotation.Conditional;
 import org.springframework.stereotype.Component;
 import org.springframework.validation.Errors;
@@ -15,6 +16,7 @@ import java.util.Objects;
 import java.util.Set;
 
 @Component
+@Slf4j
 @Conditional(LinuxCondition.class)
 @RequiredArgsConstructor
 public class NetworkInterfaceValidator extends CustomValidator<NetworkInterfaceValidation> {
@@ -41,11 +43,7 @@ public class NetworkInterfaceValidator extends CustomValidator<NetworkInterfaceV
                 .filter(Objects::nonNull)
                 .forEach(ni -> {
                     if (ni.isConnected()) return;
-                    errors.reject(
-                            "networkInterface.notConnected",
-                            new Object[]{ni},
-                            "%s의 연결이 끊겨있습니다.".formatted(ni.getName())
-                    );
+                    log.warn("{}가 연결되지 않았습니다. 재실 수집을 계속합니다.", ni.getName());
         });
     }
 }
