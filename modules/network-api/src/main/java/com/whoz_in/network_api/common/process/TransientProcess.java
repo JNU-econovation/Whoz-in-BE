@@ -39,7 +39,6 @@ public class TransientProcess extends AbstractProcess{
     //종료되지 않았다면 블로킹된다.
     //출력이 없는 프로세스의 경우 빈 리스트를 출력한다.
     private List<String> results(BufferedReader br){
-        waitForTermination();
         List<String> logs = new ArrayList<>();
         try {
             String line;
@@ -49,6 +48,7 @@ public class TransientProcess extends AbstractProcess{
         } catch (IOException e) {
             throw new RuntimeException(e);
         }
+        waitForTermination();
         return logs;
     }
 
