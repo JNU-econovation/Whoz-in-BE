@@ -24,13 +24,17 @@ public class PolicyRoutingInitializer {
     private final IpRouteManager ipRouteManager;
     private final IpRuleManager ipRuleManager;
     private final MappedRtTables mappedRtTables;
+    private Map<String, NetworkInterface> fullyConfiguredSnapshot;
 
 
     @EventListener
     private void handle(NetworkInterfaceStatusEvent event) {
+        Map<String, NetworkInterface> interfaces = networkInterfaceManager.get();
+        // refresh() 한 번에 발생한 모든 이벤트는 같은 불변 맵을 참조한다.
+        if (interfaces == fullyConfiguredSnapshot) return;
         if (event.status() == ADDED || event.status() == ADDED_AND_RECONNECTED) {
-            if (mappedRtTables.bindIfReady(networkInterfaceManager.get())) {
-                configureAllRoutes(networkInterfaceManager.get());
+            if (mappedRtTables.bindIfReady(interfaces)) {
+                configureAllRoutes(interfaces);
                 return;
             }
         }
@@ -47,6 +51,7 @@ public class PolicyRoutingInitializer {
 
     private void configureAllRoutes(Map<String, NetworkInterface> interfaces) {
         mappedRtTables.get().keySet().forEach(name -> configureRoute(name, interfaces.get(name)));
+        fullyConfiguredSnapshot = interfaces;
     }
 
     private void configureRoute(String name, NetworkInterface networkInterface) {

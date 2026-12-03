@@ -15,6 +15,7 @@ import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
@@ -63,13 +64,17 @@ public final class MappedRtTables {
 
     // rt_tables의 순서는 설정된 무선랜 순서에 대응한다. 빠진 장치 때문에 뒤쪽 장치의 테이블을 당겨 쓰면 안 된다.
     public boolean bindIfReady(Map<String, NetworkInterface> interfaces) {
-        if (bound || !interfaces.keySet().containsAll(managedNames)) return false;
+        if (bound) return false;
 
         List<String> wirelessManagedNIs = managedNames.stream()
                 .map(interfaces::get)
+                .filter(Objects::nonNull)
                 .filter(NetworkInterface::isWireless)
                 .map(NetworkInterface::getName)
                 .toList();
+        if (wirelessManagedNIs.size() < tables.size() && !interfaces.keySet().containsAll(managedNames)) {
+            return false;
+        }
         if (wirelessManagedNIs.size() != tables.size())
             throw new IllegalStateException("wireless인 managed 인터페이스 개수와(%d) rt_tables의 테이블 개수가(%d) 맞지 않습니다.".formatted(wirelessManagedNIs.size(), tables.size()));
 
