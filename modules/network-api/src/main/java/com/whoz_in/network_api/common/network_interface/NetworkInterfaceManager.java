@@ -3,7 +3,9 @@ package com.whoz_in.network_api.common.network_interface;
 import com.whoz_in.network_api.config.NetworkInterfaceProfile;
 import com.whoz_in.network_api.config.NetworkInterfaceProfileConfig;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -89,10 +91,18 @@ public final class NetworkInterfaceManager {
                 ).collect(Collectors.joining("\n"));
     }
 
-    //주기적으로 네트워크 인터페이스 정보를 가져와서 캐시함
-    //변경되면 이벤트를 발행
+    @EventListener(ApplicationReadyEvent.class)
+    public synchronized void reportDisconnectedOnStartup() {
+        for (String name : managedProfiles) {
+            NetworkInterface ni = nowInterfaces.get(name);
+            if (ni != null && !ni.isConnected()) {
+                eventPublisher.publishEvent(new NetworkInterfaceStatusEvent(name, null, ni, DISCONNECTED));
+            }
+        }
+    }
+
     @Scheduled(fixedRate = 3000)
-    public void refresh() {
+    public synchronized void refresh() {
         Map<String, NetworkInterface> oldInterfaces = Map.copyOf(this.nowInterfaces);
         this.nowInterfaces = fetch();
         checkChanged(oldInterfaces);
@@ -194,6 +204,11 @@ public final class NetworkInterfaceManager {
                 log.info("{}가 다시 네트워크에 연결되었습니다.", niName);
                 eventPublisher.publishEvent(
                         new NetworkInterfaceStatusEvent(niName, oldInterface, nowInterface, RECONNECTED)
+                );
+            } else if (nowInterface.isConnected() &&
+                    !Objects.equals(oldInterface.getNetworkAddress(), nowInterface.getNetworkAddress())) {
+                eventPublisher.publishEvent(
+                        new NetworkInterfaceStatusEvent(niName, oldInterface, nowInterface, ADDRESS_CHANGED)
                 );
             }
         }

@@ -2,6 +2,8 @@ package com.whoz_in.network_api;
 
 import com.whoz_in.network_api.common.network_interface.NetworkAddress;
 import com.whoz_in.network_api.common.network_interface.NetworkInterfaceManager;
+import com.whoz_in.network_api.common.network_interface.NetworkInterfaceStatusEvent;
+import com.whoz_in.network_api.common.network_interface.NetworkInterfaceStatus;
 import com.whoz_in.network_api.common.network_interface.WirelessInfo;
 import com.whoz_in.network_api.common.network_interface.WirelessMode;
 import com.whoz_in.network_api.config.DynamicCorsConfigurationSource;
@@ -19,6 +21,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 
 import java.util.List;
+import java.util.ArrayList;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -90,7 +93,25 @@ class DisconnectedWifiStartupTest {
             manager.refresh();
             verify(rules).addRule(wifi.ip(), "school");
             verify(routes).addRoute(wifi.gateway(), "wlan", "school");
+
+            var renewed = new NetworkAddress("10.1.0.2", "10.1.0.1");
+            addresses.set(Map.of("eth", ethernet, "wlan", renewed));
+            manager.refresh();
+            verify(rules).addRule(renewed.ip(), "school");
+            verify(routes).addRoute(renewed.gateway(), "wlan", "school");
         }
+    }
+
+    @Test
+    void recoveryListenersReceiveTheInitialOutage() {
+        var events = new ArrayList<NetworkInterfaceStatusEvent>();
+        var manager = new NetworkInterfaceManager(profiles, event -> events.add((NetworkInterfaceStatusEvent) event),
+                addresses::get, () -> radios);
+        manager.reportDisconnectedOnStartup();
+        manager.refresh();
+        assertEquals(1, events.size());
+        assertEquals("wlan", events.get(0).interfaceName());
+        assertEquals(NetworkInterfaceStatus.DISCONNECTED, events.get(0).status());
     }
 
     @Test

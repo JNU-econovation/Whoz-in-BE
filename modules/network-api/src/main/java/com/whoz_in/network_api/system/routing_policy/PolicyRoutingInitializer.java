@@ -12,6 +12,7 @@ import org.springframework.stereotype.Component;
 import java.util.Map;
 
 import static com.whoz_in.network_api.common.network_interface.NetworkInterfaceStatus.ADDED_AND_RECONNECTED;
+import static com.whoz_in.network_api.common.network_interface.NetworkInterfaceStatus.ADDRESS_CHANGED;
 import static com.whoz_in.network_api.common.network_interface.NetworkInterfaceStatus.RECONNECTED;
 
 @Conditional(LinuxCondition.class)
@@ -26,8 +27,7 @@ public class PolicyRoutingInitializer {
 
     @EventListener
     private void handle(NetworkInterfaceStatusEvent event) {
-        // 다시 연결됐을때
-        if (event.status() == RECONNECTED || event.status() == ADDED_AND_RECONNECTED) {
+        if (event.status() == RECONNECTED || event.status() == ADDED_AND_RECONNECTED || event.status() == ADDRESS_CHANGED) {
             configureRoute(event.interfaceName(), event.now());
         }
     }
