@@ -3,11 +3,14 @@ package com.whoz_in.network_api.common.network_interface;
 import com.whoz_in.network_api.config.NetworkInterfaceProfile;
 import com.whoz_in.network_api.config.NetworkInterfaceProfileConfig;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
 import static com.whoz_in.network_api.common.network_interface.NetworkInterfaceStatus.*;
@@ -21,7 +24,7 @@ public final class NetworkInterfaceManager {
     private final NetworkAddressResolver networkAddressResolver;
     private final WirelessInfoResolver wirelessInfoResolver;
     // TODO: VO로 만들기
-    private Map<String, NetworkInterface> nowInterfaces;
+    private volatile Map<String, NetworkInterface> nowInterfaces;
     private final Map<String, NetworkInterfaceStatus> unavailableInterfaces;
 
     // 아래 profile들은 NetworkInterfaceProfileConfig에서 얻을 수 있지만, 자주 쓰는 것들이니 파싱해둠
@@ -48,14 +51,14 @@ public final class NetworkInterfaceManager {
         this.networkAddressResolver = networkAddressResolver;
         this.wirelessInfoResolver = wirelessInfoResolver;
         this.nowInterfaces = fetch();
-        this.unavailableInterfaces = new HashMap<>();
+        this.unavailableInterfaces = new ConcurrentHashMap<>();
+        for (String name : managedProfiles) {
+            NetworkInterface ni = nowInterfaces.get(name);
+            if (ni == null) unavailableInterfaces.put(name, REMOVED);
+            else if (!ni.isConnected()) unavailableInterfaces.put(name, DISCONNECTED);
+        }
         logInterfaces();
     }
-    public NetworkInterface getByName(String interfaceName){
-        NetworkInterface ni = this.nowInterfaces.get(interfaceName);
-        if (ni == null) throw new IllegalStateException(interfaceName + "라는 인터페이스는 없음");
-        return ni;
-    };
 
     // isAvailable은 네트워크 인터페이스가 잘 동작하는지를 판단하는 메서드
     // TODO: 이 클래스는 네트워크 인터페이스를 나타내는 것이 아니라 관리라서 여기에 있으면 안됨
@@ -88,10 +91,20 @@ public final class NetworkInterfaceManager {
                 ).collect(Collectors.joining("\n"));
     }
 
-    //주기적으로 네트워크 인터페이스 정보를 가져와서 캐시함
-    //변경되면 이벤트를 발행
+    @EventListener(ApplicationReadyEvent.class)
+    public synchronized void reportDisconnectedOnStartup() {
+        for (String name : managedProfiles) {
+            NetworkInterface ni = nowInterfaces.get(name);
+            if (ni == null) {
+                eventPublisher.publishEvent(new NetworkInterfaceStatusEvent(name, null, null, REMOVED));
+            } else if (!ni.isConnected()) {
+                eventPublisher.publishEvent(new NetworkInterfaceStatusEvent(name, null, ni, DISCONNECTED));
+            }
+        }
+    }
+
     @Scheduled(fixedRate = 3000)
-    public void refresh() {
+    public synchronized void refresh() {
         Map<String, NetworkInterface> oldInterfaces = Map.copyOf(this.nowInterfaces);
         this.nowInterfaces = fetch();
         checkChanged(oldInterfaces);
@@ -193,6 +206,11 @@ public final class NetworkInterfaceManager {
                 log.info("{}가 다시 네트워크에 연결되었습니다.", niName);
                 eventPublisher.publishEvent(
                         new NetworkInterfaceStatusEvent(niName, oldInterface, nowInterface, RECONNECTED)
+                );
+            } else if (nowInterface.isConnected() &&
+                    !Objects.equals(oldInterface.getNetworkAddress(), nowInterface.getNetworkAddress())) {
+                eventPublisher.publishEvent(
+                        new NetworkInterfaceStatusEvent(niName, oldInterface, nowInterface, ADDRESS_CHANGED)
                 );
             }
         }

@@ -2,7 +2,6 @@ package com.whoz_in.network_api.common.process;
 
 import lombok.extern.slf4j.Slf4j;
 
-import java.io.IOException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -26,13 +25,8 @@ public class ResilientContinuousProcess extends ContinuousProcess {
     public static ResilientContinuousProcess create(String command){
         ResilientContinuousProcess rcp = new ResilientContinuousProcess(command);
         rcp.start();
+        rcp.scheduleRestart(0);
         return rcp;
-    }
-
-    @Override
-    protected void init() throws IOException{
-        super.init(); // 프로세스 시작
-        scheduleRestart(0); // 재시작 스케줄링
     }
 
     // 주기적으로 프로세스가 종료됐는지 확인하고 재실행함. 계속 종료된다면 확인하고 재실행하는 간격을 늘림

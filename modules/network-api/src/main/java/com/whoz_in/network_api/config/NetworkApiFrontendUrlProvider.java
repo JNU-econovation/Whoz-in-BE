@@ -29,8 +29,8 @@ public final class NetworkApiFrontendUrlProvider {
     }
 
     public Optional<String> get(){
-        NetworkInterface roomAccessNI = manager.getByName(roomAccessInterface);
-        if (!roomAccessNI.isConnected()) {
+        NetworkInterface roomAccessNI = manager.get().get(roomAccessInterface);
+        if (roomAccessNI == null || !roomAccessNI.isConnected()) {
             return Optional.empty();
         }
         return Optional.of("http://%s:%d".formatted(

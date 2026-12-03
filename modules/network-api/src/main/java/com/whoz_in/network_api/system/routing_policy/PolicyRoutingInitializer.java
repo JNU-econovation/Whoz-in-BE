@@ -11,9 +11,10 @@ import org.springframework.stereotype.Component;
 
 import java.util.Map;
 
+import static com.whoz_in.network_api.common.network_interface.NetworkInterfaceStatus.ADDED;
 import static com.whoz_in.network_api.common.network_interface.NetworkInterfaceStatus.ADDED_AND_RECONNECTED;
+import static com.whoz_in.network_api.common.network_interface.NetworkInterfaceStatus.ADDRESS_CHANGED;
 import static com.whoz_in.network_api.common.network_interface.NetworkInterfaceStatus.RECONNECTED;
-import static com.whoz_in.network_api.common.network_interface.WirelessMode.MANAGED;
 
 @Conditional(LinuxCondition.class)
 @Component
@@ -23,31 +24,43 @@ public class PolicyRoutingInitializer {
     private final IpRouteManager ipRouteManager;
     private final IpRuleManager ipRuleManager;
     private final MappedRtTables mappedRtTables;
+    private Map<String, NetworkInterface> fullyConfiguredSnapshot;
 
 
     @EventListener
     private void handle(NetworkInterfaceStatusEvent event) {
-        // 다시 연결됐을때
-        if (event.status() == RECONNECTED || event.status() == ADDED_AND_RECONNECTED) {
-            if (!networkInterfaceManager.isAvailable(MANAGED)) return;
-            this.initialize();
+        Map<String, NetworkInterface> interfaces = networkInterfaceManager.get();
+        // refresh() 한 번에 발생한 모든 이벤트는 같은 불변 맵을 참조한다.
+        if (interfaces == fullyConfiguredSnapshot) return;
+        if (event.status() == ADDED || event.status() == ADDED_AND_RECONNECTED) {
+            if (mappedRtTables.bindIfReady(interfaces)) {
+                configureAllRoutes(interfaces);
+                return;
+            }
+        }
+        if (event.status() == RECONNECTED || event.status() == ADDED_AND_RECONNECTED || event.status() == ADDRESS_CHANGED) {
+            configureRoute(event.interfaceName(), event.now());
         }
     }
 
+    public void initialize() {
+        Map<String, NetworkInterface> interfaces = networkInterfaceManager.get();
+        mappedRtTables.bindIfReady(interfaces);
+        configureAllRoutes(interfaces);
+    }
 
-    public void initialize(){
-        Map<String, NetworkInterface> niMap = networkInterfaceManager.get();
-        // 기존에 등록된 모든 ip rule 삭제
-        ipRuleManager.deleteAllRules();
-        // rt_tables에 등록된 모든 테이블의 ip route 삭제
-        mappedRtTables.get().values().forEach(ipRouteManager::deleteByTable);
+    private void configureAllRoutes(Map<String, NetworkInterface> interfaces) {
+        mappedRtTables.get().keySet().forEach(name -> configureRoute(name, interfaces.get(name)));
+        fullyConfiguredSnapshot = interfaces;
+    }
 
-        // 현재 기준으로 ip rule과 route 등록
-        Map<String, String> wirelessInterfaces = mappedRtTables.get(); // Map<wireless interface name, table>
-        wirelessInterfaces.forEach((interfaceName, table)->{
-            NetworkInterface wirelessInterface = niMap.get(interfaceName);
-            ipRuleManager.addRule(wirelessInterface.getNetworkAddress().ip(), table);
-            ipRouteManager.addRoute(wirelessInterface.getNetworkAddress().gateway(), interfaceName, table);
-        });
+    private void configureRoute(String name, NetworkInterface networkInterface) {
+        String table = mappedRtTables.get().get(name);
+        if (table == null) return;
+        ipRuleManager.deleteByTable(table);
+        ipRouteManager.deleteByTable(table);
+        if (networkInterface == null || !networkInterface.isConnected()) return;
+        ipRuleManager.addRule(networkInterface.getNetworkAddress().ip(), table);
+        ipRouteManager.addRoute(networkInterface.getNetworkAddress().gateway(), name, table);
     }
 }

@@ -2,10 +2,9 @@ package com.whoz_in.network_api.system.routing_policy;
 
 import com.whoz_in.network_api.common.LinuxCondition;
 import com.whoz_in.network_api.common.network_interface.NetworkInterface;
-import com.whoz_in.network_api.common.network_interface.NetworkInterfaceManager;
 import com.whoz_in.network_api.config.NetworkInterfaceProfile;
 import com.whoz_in.network_api.config.NetworkInterfaceProfileConfig;
-import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Conditional;
 import org.springframework.stereotype.Component;
 
@@ -16,14 +15,17 @@ import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
-@Slf4j
 @Component
 @Conditional(LinuxCondition.class)
 public final class MappedRtTables {
-    private final Map<String, String> rtTables; // Map<ni name, table>
+    private final List<String> managedNames;
+    private final List<String> tables;
+    private Map<String, String> rtTables = Map.of();
+    private boolean bound;
 
     public String getByInterfaceName(String interfaceName){
         String table = rtTables.get(interfaceName);
@@ -36,25 +38,17 @@ public final class MappedRtTables {
     }
 
     public Collection<String> getTables(){
-        return this.rtTables.values();
+        return tables;
     }
 
-    public MappedRtTables(
-            NetworkInterfaceProfileConfig profileConfig,
-            NetworkInterfaceManager niManager
-    ) throws IOException {
+    @Autowired
+    public MappedRtTables(NetworkInterfaceProfileConfig profiles) throws IOException {
+        this(profiles, Files.readAllLines(Path.of("/etc/iproute2/rt_tables")));
+    }
 
-        Map<String, NetworkInterface> niMap = niManager.get();
-
-        List<String> wirelessManagedNIs = profileConfig.getManagedProfiles()
-                .stream()
-                .map(NetworkInterfaceProfile::interfaceName)
-                .map(niMap::get)
-                .filter(NetworkInterface::isWireless)
-                .map(NetworkInterface::getName)
-                .toList();
-
-        List<String> tables = Files.lines(Path.of("/etc/iproute2/rt_tables"))
+    MappedRtTables(NetworkInterfaceProfileConfig profiles, List<String> lines) {
+        managedNames = profiles.getManagedProfiles().stream().map(NetworkInterfaceProfile::interfaceName).toList();
+        tables = lines.stream()
                 .map(String::trim)                          // 공백 제거
                 .filter(line -> !line.isEmpty() && !line.startsWith("#"))  // 빈 줄 및 주석 제거
                 .map(line -> line.split("\\s+"))            // 공백 기준 분할
@@ -66,11 +60,28 @@ public final class MappedRtTables {
 
         if (tables.size() != new HashSet<>(tables).size())
             throw new IllegalStateException("중복 정의된 rt_table이 있습니다.");
+    }
+
+    // rt_tables의 순서는 설정된 무선랜 순서에 대응한다. 빠진 장치 때문에 뒤쪽 장치의 테이블을 당겨 쓰면 안 된다.
+    public boolean bindIfReady(Map<String, NetworkInterface> interfaces) {
+        if (bound) return false;
+
+        List<String> wirelessManagedNIs = managedNames.stream()
+                .map(interfaces::get)
+                .filter(Objects::nonNull)
+                .filter(NetworkInterface::isWireless)
+                .map(NetworkInterface::getName)
+                .toList();
+        if (wirelessManagedNIs.size() < tables.size() && !interfaces.keySet().containsAll(managedNames)) {
+            return false;
+        }
         if (wirelessManagedNIs.size() != tables.size())
             throw new IllegalStateException("wireless인 managed 인터페이스 개수와(%d) rt_tables의 테이블 개수가(%d) 맞지 않습니다.".formatted(wirelessManagedNIs.size(), tables.size()));
 
         this.rtTables = IntStream.range(0, tables.size())
                 .boxed()
-                .collect(Collectors.toMap(wirelessManagedNIs::get, tables::get));
+                .collect(Collectors.toUnmodifiableMap(wirelessManagedNIs::get, tables::get));
+        bound = true;
+        return true;
     }
 }

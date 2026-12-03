@@ -2,55 +2,62 @@ package com.whoz_in.network_api.monitor;
 
 import com.whoz_in.network_api.common.LinuxCondition;
 import com.whoz_in.network_api.common.process.TransientProcess;
-import com.whoz_in.network_api.config.NetworkInterfaceProfile;
 import com.whoz_in.network_api.config.NetworkInterfaceProfileConfig;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.annotation.Conditional;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
-import java.util.HashSet;
-import java.util.Set;
-import java.util.stream.Collectors;
+import java.util.ArrayDeque;
+import java.util.Deque;
+import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
-//모니터 모드인 네트워크 인터페이스의 채널을 주기적으로 바꿔주는 역할
-//변경될 채널은 주변 모든 와이파이들을 대상으로 함.
-@Slf4j
 @Conditional(LinuxCondition.class)
 @Component
 public final class ChannelHopper {
-    private final NetworkInterfaceProfile monitorNI;
-    private final Set<Integer> channelsToHop = new HashSet<>();
+    private static final Pattern SCANNED_FREQUENCY = Pattern.compile("(\\d+) MHz");
+    private static final Pattern WIPHY = Pattern.compile("wiphy (\\d+)");
+    private static final Pattern SUPPORTED_FREQUENCY = Pattern.compile("\\* (\\d+) MHz \\[\\d+\\].*");
+
+    private final String monitorName;
+    private final Deque<String> frequencies = new ArrayDeque<>();
 
     public ChannelHopper(NetworkInterfaceProfileConfig config) {
-        this.monitorNI = config.getMonitorProfile();
+        monitorName = config.getMonitorProfile().interfaceName();
     }
 
     @Scheduled(initialDelay = 5000, fixedDelay = 1000)
-    public void hop(){
-        //hopping할 채널이 없을경우 채널 불러오기
-        if (channelsToHop.isEmpty()) {
-            Set<Integer> channels = loadChannelsToHop();
-            log.info("channels to hop : " + channels);
-            if (channels.isEmpty()) return; // 주변에 채널이 없을경우 종료 (물론 이럴 일은 없음)
-            channelsToHop.addAll(channels);
+    public void hop() {
+        if (frequencies.isEmpty()) {
+            frequencies.addAll(loadFrequencies());
         }
-
-        //hop channel
-        Integer channel = channelsToHop.iterator().next();
-        String hopCommand = "sudo -S iwconfig %s channel %d".formatted(monitorNI.interfaceName(), channel);
-        TransientProcess.create(hopCommand);
-        //hopping된 채널 삭제
-        channelsToHop.remove(channel);
+        String frequency = frequencies.poll();
+        if (frequency != null) {
+            TransientProcess.create("sudo -S iw dev %s set freq %s".formatted(monitorName, frequency))
+                    .waitForTermination();
+        }
     }
 
-    //주변 채널을 가져옵니다
-    private Set<Integer> loadChannelsToHop(){
-        return TransientProcess.create("nmcli -f SSID,CHAN dev wifi").results()
-                .stream()
-                .map(line -> line.trim().split("\\s+"))
-                .filter(split -> (split.length == 2) && split[1].matches("\\d+"))
-                .map(split -> Integer.parseInt(split[1]))
-                .collect(Collectors.toSet());
+    private List<String> loadFrequencies() {
+        List<String> scanned = values("nmcli -t -f FREQ dev wifi", SCANNED_FREQUENCY);
+        if (!scanned.isEmpty()) return scanned;
+
+        // 등록용 무선랜이 없으면 NetworkManager가 주변 AP를 스캔할 수 없다.
+        return values("iw dev %s info".formatted(monitorName), WIPHY).stream()
+                .findFirst()
+                .map(phy -> values("iw phy phy%s info".formatted(phy), SUPPORTED_FREQUENCY))
+                .orElseGet(List::of);
+    }
+
+    private static List<String> values(String command, Pattern pattern) {
+        return TransientProcess.create(command).results().stream()
+                .map(String::trim)
+                .filter(line -> !line.contains("(disabled)"))
+                .map(pattern::matcher)
+                .filter(Matcher::matches)
+                .map(match -> match.group(1))
+                .distinct()
+                .toList();
     }
 }
